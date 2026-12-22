@@ -1,11 +1,228 @@
-<!doctype html>
-<html>
+<!DOCTYPE html>
+<html lang="zh-Hant">
 <head>
-<meta charset="utf-8">
-<title>無標題文件</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>111207005 Space VR</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070f;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 10;
+      background: rgba(10, 14, 28, 0.84);
+      color: #eef3ff;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      font-size: 13px;
+      max-width: 280px;
+    }
+    #hud button {
+      margin-top: 8px;
+      margin-right: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: #2b4c7e;
+      color: #fff;
+      cursor: pointer;
+    }
+    #hud button:hover {
+      background: #3a63a3;
+    }
+    #status {
+      margin-top: 4px;
+      color: #a9c2f0;
+      font-size: 12px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.140.0/build/three.module.js"
+      }
+    }
+  </script>
 </head>
-
 <body>
-	this is nini's page
+  <div id="hud">
+    <div><strong>111207005 Space VR</strong></div>
+    <div id="status">正在載入模型與音效...</div>
+    <button id="audioBtn" type="button">播放背景音效</button>
+    <button id="orbitBtn" type="button">公轉補救：開</button>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'https://unpkg.com/three@0.140.0/examples/jsm/controls/OrbitControls.js';
+    import { GLTFLoader } from 'https://unpkg.com/three@0.140.0/examples/jsm/loaders/GLTFLoader.js';
+
+    const statusEl = document.getElementById('status');
+    const audioBtn = document.getElementById('audioBtn');
+    const orbitBtn = document.getElementById('orbitBtn');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070f);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.HemisphereLight(0xdbe8ff, 0x1a1f36, 1.25));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.65);
+    dirLight.position.set(10, 14, 12);
+    scene.add(dirLight);
+
+    // 星空粒子（會緩慢自轉）
+    const starCount = 1800;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const r = 120 + Math.random() * 280;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.5 }));
+    scene.add(stars);
+
+    // 背景音效（需點擊啟動）
+    const listener = new THREE.AudioListener();
+    camera.add(listener);
+    const sound = new THREE.Audio(listener);
+    let audioReady = false;
+
+    function tryLoadAudio(candidates, idx = 0) {
+      if (idx >= candidates.length) {
+        statusEl.textContent = '未找到 bgm.mp3，請確認與 index.html 同層';
+        return;
+      }
+      new THREE.AudioLoader().load(
+        candidates[idx],
+        (buf) => {
+          sound.setBuffer(buf);
+          sound.setLoop(true);
+          sound.setVolume(0.5);
+          audioReady = true;
+          audioBtn.textContent = '播放背景音效';
+        },
+        undefined,
+        () => tryLoadAudio(candidates, idx + 1)
+      );
+    }
+    tryLoadAudio(['./bgm.mp3', './bgm.wav']);
+
+    audioBtn.addEventListener('click', async () => {
+      if (listener.context.state === 'suspended') {
+        await listener.context.resume();
+      }
+      if (!audioReady) return;
+      if (sound.isPlaying) {
+        sound.pause();
+        audioBtn.textContent = '播放背景音效';
+      } else {
+        sound.play();
+        audioBtn.textContent = '暫停背景音效';
+      }
+    });
+
+    let orbitEnabled = true;
+    orbitBtn.addEventListener('click', () => {
+      orbitEnabled = !orbitEnabled;
+      orbitBtn.textContent = orbitEnabled ? '公轉補救：開' : '公轉補救：關';
+    });
+
+    let mixer = null;
+    const orbitTargets = [];
+    const clock = new THREE.Clock();
+
+    new GLTFLoader().load(
+      './111207005 2 space.vr.glb',
+      (gltf) => {
+        scene.add(gltf.scene);
+
+        const box = new THREE.Box3().setFromObject(gltf.scene);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        gltf.scene.position.sub(center);
+
+        const dist = maxDim * 1.5;
+        camera.position.set(dist * 0.65, dist * 0.48, dist);
+        controls.update();
+
+        if (gltf.animations && gltf.animations.length) {
+          mixer = new THREE.AnimationMixer(gltf.scene);
+          gltf.animations.forEach((clip) => mixer.clipAction(clip).play());
+        }
+
+        gltf.scene.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const name = (obj.name || '').toLowerCase();
+          if (name.includes('astro') || name.includes('rocket')) return;
+          const wp = new THREE.Vector3();
+          obj.getWorldPosition(wp);
+          const r = Math.hypot(wp.x, wp.z);
+          if (r > maxDim * 0.14 && r < maxDim * 1.2) {
+            orbitTargets.push({
+              obj,
+              angle: Math.atan2(wp.z, wp.x),
+              radius: r,
+              y: obj.position.y,
+              speed: 0.15 + Math.random() * 0.1
+            });
+          }
+        });
+
+        statusEl.textContent = `已載入（公轉目標：${orbitTargets.length}）`;
+      },
+      undefined,
+      () => {
+        statusEl.textContent = '模型載入失敗，請檢查 .glb 檔名';
+      }
+    );
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    renderer.setAnimationLoop(() => {
+      const delta = clock.getDelta();
+      stars.rotation.y += delta * 0.03;
+      if (mixer) mixer.update(delta);
+
+      if (orbitEnabled) {
+        for (const t of orbitTargets) {
+          t.angle += delta * t.speed;
+          t.obj.position.x = Math.cos(t.angle) * t.radius;
+          t.obj.position.z = Math.sin(t.angle) * t.radius;
+          t.obj.position.y = t.y;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    });
+  </script>
 </body>
 </html>
