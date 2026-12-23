@@ -1,0 +1,2 @@
+Project: 太空漫遊 — Educational, non-commercial WebVR use.
+3D Assets: Blender exported GLB (Astro_Pink, Astro_White, Rocket, planets, stars).
